@@ -1,0 +1,885 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tab & Overlay Detector</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #080c10;
+    --surface: #0d1318;
+    --border: #1a2a3a;
+    --accent: #00e5ff;
+    --accent2: #ff4060;
+    --accent3: #39ff14;
+    --warn: #ffb800;
+    --text: #c8dce8;
+    --dim: #4a6070;
+    --glow: 0 0 12px rgba(0,229,255,0.35);
+    --glow-red: 0 0 12px rgba(255,64,96,0.45);
+    --glow-green: 0 0 12px rgba(57,255,20,0.35);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Rajdhani', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.08) 2px,
+      rgba(0,0,0,0.08) 4px
+    );
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  /* noise grain */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 9998;
+    opacity: 0.4;
+  }
+
+  header {
+    border-bottom: 1px solid var(--border);
+    padding: 18px 32px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    background: linear-gradient(135deg, #0d1318 0%, #0a1520 100%);
+    position: relative;
+  }
+
+  header::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    opacity: 0.6;
+  }
+
+  .logo-icon {
+    width: 38px; height: 38px;
+    border: 2px solid var(--accent);
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px;
+    box-shadow: var(--glow), inset 0 0 8px rgba(0,229,255,0.1);
+    animation: pulseIcon 3s ease-in-out infinite;
+  }
+
+  @keyframes pulseIcon {
+    0%, 100% { box-shadow: var(--glow), inset 0 0 8px rgba(0,229,255,0.1); }
+    50% { box-shadow: 0 0 22px rgba(0,229,255,0.55), inset 0 0 12px rgba(0,229,255,0.2); }
+  }
+
+  .header-text h1 {
+    font-size: 20px; font-weight: 700; letter-spacing: 3px;
+    color: var(--accent);
+    text-shadow: var(--glow);
+    text-transform: uppercase;
+  }
+
+  .header-text p {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px; color: var(--dim);
+    letter-spacing: 1px;
+  }
+
+  .status-pill {
+    margin-left: auto;
+    display: flex; align-items: center; gap: 8px;
+    background: rgba(57,255,20,0.08);
+    border: 1px solid rgba(57,255,20,0.3);
+    border-radius: 20px;
+    padding: 6px 14px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--accent3);
+  }
+
+  .status-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--accent3);
+    animation: blink 1.2s ease-in-out infinite;
+  }
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.2; }
+  }
+
+  main {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 28px 24px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto auto 1fr;
+    gap: 16px;
+  }
+
+  /* Alert banner */
+  #alert-banner {
+    grid-column: 1 / -1;
+    padding: 14px 20px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 13px;
+    letter-spacing: 0.5px;
+    transition: all 0.3s ease;
+    display: flex; align-items: center; gap: 12px;
+    background: rgba(13,19,24,0.9);
+  }
+
+  #alert-banner.clean {
+    border-color: rgba(57,255,20,0.3);
+    color: var(--accent3);
+    background: rgba(57,255,20,0.04);
+  }
+
+  #alert-banner.warning {
+    border-color: rgba(255,184,0,0.5);
+    color: var(--warn);
+    background: rgba(255,184,0,0.06);
+    animation: flashWarn 0.4s ease;
+  }
+
+  #alert-banner.danger {
+    border-color: rgba(255,64,96,0.5);
+    color: var(--accent2);
+    background: rgba(255,64,96,0.06);
+    animation: flashDanger 0.4s ease;
+  }
+
+  @keyframes flashWarn {
+    0% { background: rgba(255,184,0,0.18); }
+    100% { background: rgba(255,184,0,0.06); }
+  }
+
+  @keyframes flashDanger {
+    0% { background: rgba(255,64,96,0.22); }
+    100% { background: rgba(255,64,96,0.06); }
+  }
+
+  .alert-icon { font-size: 18px; }
+  .alert-time {
+    margin-left: auto;
+    font-size: 11px;
+    opacity: 0.6;
+  }
+
+  /* Cards */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    opacity: 0.4;
+  }
+
+  .card.red::before { background: linear-gradient(90deg, transparent, var(--accent2), transparent); }
+  .card.green::before { background: linear-gradient(90deg, transparent, var(--accent3), transparent); }
+  .card.yellow::before { background: linear-gradient(90deg, transparent, var(--warn), transparent); }
+
+  .card-title {
+    font-size: 11px;
+    font-family: 'Share Tech Mono', monospace;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--dim);
+    margin-bottom: 16px;
+    display: flex; align-items: center; gap: 8px;
+  }
+
+  .card-title .dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--accent);
+    flex-shrink: 0;
+  }
+
+  .card.red .card-title .dot { background: var(--accent2); }
+  .card.green .card-title .dot { background: var(--accent3); }
+  .card.yellow .card-title .dot { background: var(--warn); }
+
+  /* Big stat */
+  .stat-block {
+    display: flex; align-items: baseline; gap: 10px;
+    margin-bottom: 8px;
+  }
+
+  .stat-num {
+    font-size: 52px;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--accent);
+    text-shadow: var(--glow);
+    font-family: 'Share Tech Mono', monospace;
+    transition: all 0.2s;
+  }
+
+  .stat-num.red { color: var(--accent2); text-shadow: var(--glow-red); }
+  .stat-num.green { color: var(--accent3); text-shadow: var(--glow-green); }
+  .stat-num.warn { color: var(--warn); }
+
+  .stat-num.pop {
+    animation: numPop 0.25s ease;
+  }
+
+  @keyframes numPop {
+    0% { transform: scale(1.3); }
+    100% { transform: scale(1); }
+  }
+
+  .stat-label {
+    font-size: 13px; color: var(--dim); letter-spacing: 1px;
+  }
+
+  .stat-sub {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--dim);
+    margin-top: 4px;
+  }
+
+  /* Method tags */
+  .method-tags {
+    display: flex; flex-wrap: wrap; gap: 6px;
+    margin-top: 14px;
+  }
+
+  .tag {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    color: var(--dim);
+    background: rgba(255,255,255,0.02);
+  }
+
+  .tag.active {
+    border-color: rgba(0,229,255,0.4);
+    color: var(--accent);
+    background: rgba(0,229,255,0.06);
+  }
+
+  /* Focus meter */
+  .focus-bar-wrap {
+    margin-top: 14px;
+  }
+
+  .focus-bar-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px; color: var(--dim);
+    margin-bottom: 6px;
+    display: flex; justify-content: space-between;
+  }
+
+  .focus-bar-track {
+    height: 6px;
+    background: var(--border);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+
+  .focus-bar-fill {
+    height: 100%;
+    border-radius: 3px;
+    background: linear-gradient(90deg, var(--accent3), var(--accent));
+    transition: width 0.5s ease;
+    box-shadow: 0 0 8px rgba(0,229,255,0.4);
+  }
+
+  /* Log panel */
+  .log-panel {
+    grid-column: 1 / -1;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+
+  .log-header {
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 10px;
+    background: rgba(0,0,0,0.3);
+  }
+
+  .log-header-title {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px; letter-spacing: 2px;
+    color: var(--dim); text-transform: uppercase;
+  }
+
+  .log-count {
+    margin-left: auto;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px; color: var(--dim);
+  }
+
+  .btn-clear {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    padding: 4px 10px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--dim);
+    cursor: pointer;
+    transition: all 0.2s;
+    letter-spacing: 1px;
+  }
+
+  .btn-clear:hover {
+    border-color: var(--accent2);
+    color: var(--accent2);
+  }
+
+  .log-body {
+    height: 240px;
+    overflow-y: auto;
+    padding: 8px 0;
+    scroll-behavior: smooth;
+  }
+
+  .log-body::-webkit-scrollbar { width: 4px; }
+  .log-body::-webkit-scrollbar-track { background: transparent; }
+  .log-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .log-entry {
+    display: grid;
+    grid-template-columns: 90px 22px 120px 1fr;
+    gap: 8px;
+    align-items: center;
+    padding: 5px 20px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    border-bottom: 1px solid rgba(26,42,58,0.5);
+    animation: slideIn 0.25s ease;
+    transition: background 0.2s;
+  }
+
+  .log-entry:hover { background: rgba(0,229,255,0.03); }
+
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateX(-8px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+
+  .log-time { color: var(--dim); }
+  .log-icon { text-align: center; font-size: 13px; }
+  .log-type { font-weight: 600; }
+  .log-type.tab { color: var(--warn); }
+  .log-type.focus { color: var(--accent2); }
+  .log-type.overlay { color: #ff6b35; }
+  .log-type.info { color: var(--accent); }
+  .log-type.back { color: var(--accent3); }
+  .log-msg { color: var(--text); opacity: 0.75; }
+
+  /* Confidence meter */
+  .confidence-ring {
+    width: 64px; height: 64px;
+    position: relative;
+    margin: 8px auto 4px;
+  }
+
+  .confidence-ring svg { transform: rotate(-90deg); }
+  .confidence-ring .ring-bg { fill: none; stroke: var(--border); stroke-width: 5; }
+  .confidence-ring .ring-fill {
+    fill: none;
+    stroke: var(--accent2);
+    stroke-width: 5;
+    stroke-linecap: round;
+    stroke-dasharray: 175.93;
+    stroke-dashoffset: 175.93;
+    transition: stroke-dashoffset 0.6s ease;
+    filter: drop-shadow(0 0 4px rgba(255,64,96,0.5));
+  }
+
+  .ring-label {
+    position: absolute;
+    inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 14px; font-weight: 700;
+    color: var(--accent2);
+    line-height: 1;
+  }
+
+  .ring-label small {
+    font-size: 8px; color: var(--dim);
+    letter-spacing: 1px;
+  }
+
+  .note-box {
+    margin-top: 12px;
+    padding: 10px 12px;
+    background: rgba(255,184,0,0.04);
+    border: 1px solid rgba(255,184,0,0.15);
+    border-radius: 6px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 9.5px;
+    color: rgba(255,184,0,0.7);
+    line-height: 1.6;
+  }
+
+  /* Live timer */
+  #live-timer {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 13px; color: var(--dim);
+    margin-top: 6px;
+  }
+
+  #live-timer span { color: var(--accent); }
+
+  /* Session section */
+  .session-row {
+    display: flex; align-items: center;
+    justify-content: space-between;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--border);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+  }
+
+  .session-row:last-child { border-bottom: none; }
+  .session-key { color: var(--dim); }
+  .session-val { color: var(--text); }
+  .session-val.danger { color: var(--accent2); }
+  .session-val.good { color: var(--accent3); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo-icon">👁</div>
+  <div class="header-text">
+    <h1>Tab & Overlay Detector</h1>
+    <p>BROWSER FOCUS MONITORING DEMO // VISIBILITY API + FOCUS EVENTS</p>
+  </div>
+  <div class="status-pill">
+    <div class="status-dot"></div>
+    <span id="status-text">MONITORING</span>
+  </div>
+</header>
+
+<main>
+
+  <!-- Alert Banner -->
+  <div id="alert-banner" class="clean">
+    <span class="alert-icon">✅</span>
+    <span id="alert-msg">Tab đang active — không phát hiện bất thường</span>
+    <span class="alert-time" id="alert-time"></span>
+  </div>
+
+  <!-- Card 1: Tab Switch -->
+  <div class="card yellow">
+    <div class="card-title"><div class="dot"></div>PHÁT HIỆN CHUYỂN TAB</div>
+    <div class="stat-block">
+      <div class="stat-num warn" id="tab-count">0</div>
+      <div class="stat-label">lần chuyển tab</div>
+    </div>
+    <div class="stat-sub" id="last-tab-time">Chưa có sự kiện</div>
+
+    <div id="live-timer">
+      Thời gian kể từ lần cuối: <span id="tab-elapsed">—</span>
+    </div>
+
+    <div class="method-tags">
+      <div class="tag active">visibilitychange</div>
+      <div class="tag active">document.hidden</div>
+      <div class="tag active">document.visibilityState</div>
+    </div>
+
+    <div class="focus-bar-wrap">
+      <div class="focus-bar-label">
+        <span>% thời gian tab active</span>
+        <span id="active-pct">100%</span>
+      </div>
+      <div class="focus-bar-track">
+        <div class="focus-bar-fill" id="active-bar" style="width:100%"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Card 2: Overlay Detection -->
+  <div class="card red">
+    <div class="card-title"><div class="dot"></div>PHÁT HIỆN OVERLAY / FLOATING WINDOW</div>
+
+    <div style="display:flex; align-items:flex-start; gap:16px;">
+      <div style="flex:1">
+        <div class="stat-block">
+          <div class="stat-num red" id="focus-count">0</div>
+          <div class="stat-label">lần mất focus</div>
+        </div>
+        <div class="stat-sub" id="last-focus-time">Chưa có sự kiện</div>
+
+        <div class="method-tags" style="margin-top:10px">
+          <div class="tag active">blur / focus</div>
+          <div class="tag active">document.hasFocus()</div>
+          <div class="tag">PiP API</div>
+          <div class="tag">mouseleave</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="confidence-ring">
+          <svg width="64" height="64" viewBox="0 0 64 64">
+            <circle class="ring-bg" cx="32" cy="32" r="28"/>
+            <circle class="ring-fill" id="conf-ring" cx="32" cy="32" r="28"/>
+          </svg>
+          <div class="ring-label">
+            <span id="conf-pct">0%</span>
+            <small>CONF</small>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="note-box">
+      ⚠ Browser bị sandbox — không thể xác định tên app overlay.<br>
+      Phát hiện dựa trên: mất window focus + tab vẫn visible.<br>
+      Độ chính xác: cao nếu focus mất nhưng tab không bị ẩn.
+    </div>
+  </div>
+
+  <!-- Card 3: Session Info -->
+  <div class="card">
+    <div class="card-title"><div class="dot"></div>THÔNG TIN PHIÊN</div>
+
+    <div class="session-row">
+      <span class="session-key">SESSION START</span>
+      <span class="session-val" id="sess-start">—</span>
+    </div>
+    <div class="session-row">
+      <span class="session-key">DURATION</span>
+      <span class="session-val" id="sess-dur">00:00:00</span>
+    </div>
+    <div class="session-row">
+      <span class="session-key">TAB VISIBLE</span>
+      <span class="session-val good" id="sess-vis">100%</span>
+    </div>
+    <div class="session-row">
+      <span class="session-key">WINDOW FOCUSED</span>
+      <span class="session-val good" id="sess-foc">100%</span>
+    </div>
+    <div class="session-row">
+      <span class="session-key">TRẠNG THÁI HIỆN TẠI</span>
+      <span class="session-val" id="sess-state">✅ ACTIVE</span>
+    </div>
+    <div class="session-row">
+      <span class="session-key">RISK LEVEL</span>
+      <span class="session-val" id="sess-risk">LOW</span>
+    </div>
+  </div>
+
+  <!-- Card 4: Detection Methods -->
+  <div class="card green">
+    <div class="card-title"><div class="dot"></div>CÁC PHƯƠNG PHÁP PHÁT HIỆN</div>
+
+    <div class="session-row">
+      <span class="session-key">Page Visibility API</span>
+      <span class="session-val good">✅ HOẠT ĐỘNG</span>
+    </div>
+    <div class="session-row">
+      <span class="session-key">Window blur/focus</span>
+      <span class="session-val good">✅ HOẠT ĐỘNG</span>
+    </div>
+    <div class="session-row">
+      <span class="session-key">mouseleave tracking</span>
+      <span class="session-val good">✅ HOẠT ĐỘNG</span>
+    </div>
+    <div class="session-row">
+      <span class="session-key">document.hasFocus()</span>
+      <span class="session-val good">✅ <span id="has-focus-val">true</span></span>
+    </div>
+    <div class="session-row">
+      <span class="session-key">visibilityState</span>
+      <span class="session-val good">✅ <span id="vis-state-val">visible</span></span>
+    </div>
+    <div class="session-row">
+      <span class="session-key">App overlay (OS level)</span>
+      <span class="session-val" style="color:var(--warn)">⚠ KHÔNG KHẢ THI</span>
+    </div>
+  </div>
+
+  <!-- Log Panel -->
+  <div class="log-panel">
+    <div class="log-header">
+      <div class="dot" style="width:6px;height:6px;border-radius:50%;background:var(--accent3);animation:blink 1.2s infinite;"></div>
+      <span class="log-header-title">EVENT LOG — REALTIME</span>
+      <span class="log-count" id="log-count">0 sự kiện</span>
+      <button class="btn-clear" onclick="clearLog()">CLEAR</button>
+    </div>
+    <div class="log-body" id="log-body">
+      <!-- entries injected by JS -->
+    </div>
+  </div>
+
+</main>
+
+<script>
+// ──────────────────────────────────────────────
+// STATE
+// ──────────────────────────────────────────────
+const state = {
+  tabSwitches: 0,
+  focusLosses: 0,
+  lastTabTime: null,
+  lastFocusTime: null,
+  sessionStart: Date.now(),
+  totalHiddenMs: 0,
+  totalBlurMs: 0,
+  hiddenStart: null,
+  blurStart: null,
+  logEntries: 0,
+  overlayConfidence: 0,
+  riskLevel: 0,
+  lastTabElapsed: null,
+};
+
+// ──────────────────────────────────────────────
+// HELPERS
+// ──────────────────────────────────────────────
+function fmt(d) {
+  return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function elapsed(ms) {
+  const s = Math.floor(ms / 1000);
+  const m = Math.floor(s / 60), ss = s % 60;
+  const h = Math.floor(m / 60), mm = m % 60;
+  if (h > 0) return `${h}g${mm}p${ss}s`;
+  if (m > 0) return `${m}p${ss}s`;
+  return `${ss}s`;
+}
+
+function fmtDur(ms) {
+  const s = Math.floor(ms / 1000);
+  const h = Math.floor(s / 3600).toString().padStart(2,'0');
+  const m = Math.floor((s % 3600) / 60).toString().padStart(2,'0');
+  const ss = (s % 60).toString().padStart(2,'0');
+  return `${h}:${m}:${ss}`;
+}
+
+function setAlert(type, icon, msg) {
+  const b = document.getElementById('alert-banner');
+  const m = document.getElementById('alert-msg');
+  const t = document.getElementById('alert-time');
+  b.className = type;
+  document.getElementById('alert-banner').querySelector('.alert-icon').textContent = icon;
+  m.textContent = msg;
+  t.textContent = fmt(new Date());
+}
+
+function popNum(el) {
+  el.classList.remove('pop');
+  void el.offsetWidth;
+  el.classList.add('pop');
+}
+
+function addLog(typeClass, icon, typeLabel, msg) {
+  const body = document.getElementById('log-body');
+  const now = new Date();
+  const entry = document.createElement('div');
+  entry.className = 'log-entry';
+  entry.innerHTML = `
+    <span class="log-time">${fmt(now)}</span>
+    <span class="log-icon">${icon}</span>
+    <span class="log-type ${typeClass}">${typeLabel}</span>
+    <span class="log-msg">${msg}</span>
+  `;
+  body.prepend(entry);
+  state.logEntries++;
+  document.getElementById('log-count').textContent = `${state.logEntries} sự kiện`;
+}
+
+function updateConfRing(pct) {
+  const circ = 2 * Math.PI * 28;
+  const offset = circ * (1 - pct / 100);
+  document.getElementById('conf-ring').style.strokeDashoffset = offset;
+  document.getElementById('conf-pct').textContent = `${Math.round(pct)}%`;
+}
+
+function updateRisk() {
+  const r = state.tabSwitches * 15 + state.focusLosses * 25;
+  state.riskLevel = Math.min(r, 100);
+  const el = document.getElementById('sess-risk');
+  if (state.riskLevel === 0) { el.textContent = 'LOW'; el.className = 'session-val good'; }
+  else if (state.riskLevel < 40) { el.textContent = 'MEDIUM'; el.style.color = 'var(--warn)'; el.className = 'session-val'; }
+  else { el.textContent = 'HIGH ⚠'; el.style.color = 'var(--accent2)'; el.className = 'session-val danger'; }
+}
+
+// ──────────────────────────────────────────────
+// TAB VISIBILITY (Page Visibility API)
+// ──────────────────────────────────────────────
+document.addEventListener('visibilitychange', () => {
+  const hidden = document.hidden;
+  const vsEl = document.getElementById('vis-state-val');
+  vsEl.textContent = document.visibilityState;
+
+  if (hidden) {
+    state.hiddenStart = Date.now();
+    state.tabSwitches++;
+    state.lastTabTime = new Date();
+    state.lastTabElapsed = Date.now();
+
+    const el = document.getElementById('tab-count');
+    el.textContent = state.tabSwitches;
+    popNum(el);
+
+    document.getElementById('last-tab-time').textContent = `Lần cuối: ${fmt(state.lastTabTime)}`;
+    setAlert('danger', '🚨', `CẢNH BÁO: Tab bị ẩn — người dùng đã chuyển sang tab/app khác!`);
+    addLog('tab', '🔕', 'TAB HIDDEN', `Tab bị ẩn (visibilityState: hidden)`);
+    updateRisk();
+
+    // update status
+    document.getElementById('status-text').textContent = 'TAB HIDDEN';
+    document.getElementById('sess-state').textContent = '🔴 TAB HIDDEN';
+    document.getElementById('sess-state').className = 'session-val danger';
+
+  } else {
+    if (state.hiddenStart) {
+      state.totalHiddenMs += Date.now() - state.hiddenStart;
+      state.hiddenStart = null;
+    }
+    setAlert('warning', '↩️', `Tab active trở lại — đã từng bị ẩn ${state.tabSwitches} lần`);
+    addLog('back', '✅', 'TAB BACK', `Tab visible trở lại (visibilityState: visible)`);
+    vsEl.textContent = 'visible';
+
+    document.getElementById('status-text').textContent = 'MONITORING';
+    document.getElementById('sess-state').textContent = '✅ ACTIVE';
+    document.getElementById('sess-state').className = 'session-val good';
+  }
+});
+
+// ──────────────────────────────────────────────
+// FOCUS EVENTS (Floating / Overlay Window Detection)
+// ──────────────────────────────────────────────
+window.addEventListener('blur', () => {
+  state.blurStart = Date.now();
+  state.lastFocusTime = new Date();
+  const isTabVisible = !document.hidden;
+
+  state.focusLosses++;
+  const el = document.getElementById('focus-count');
+  el.textContent = state.focusLosses;
+  popNum(el);
+
+  document.getElementById('last-focus-time').textContent = `Lần cuối: ${fmt(state.lastFocusTime)}`;
+  document.getElementById('has-focus-val').textContent = 'false';
+
+  // Overlay confidence: higher if tab is still visible but focus is lost
+  if (isTabVisible) {
+    state.overlayConfidence = Math.min(state.overlayConfidence + 30, 95);
+    updateConfRing(state.overlayConfidence);
+    setAlert('danger', '🪟', `KHẢ NĂNG CAO: Cửa sổ/app khác đang nổi phía trên trang! (Tab vẫn visible nhưng mất focus)`);
+    addLog('overlay', '🪟', 'OVERLAY?', `Focus mất — tab vẫn visible → khả năng overlay/floating window cao (conf: ${Math.round(state.overlayConfidence)}%)`);
+  } else {
+    state.overlayConfidence = Math.max(state.overlayConfidence - 10, 0);
+    updateConfRing(state.overlayConfidence);
+    setAlert('warning', '⚠️', `Window mất focus — người dùng đã rời khỏi trang`);
+    addLog('focus', '⚠️', 'FOCUS LOST', `Window mất focus (tab cũng hidden — chuyển app bình thường)`);
+  }
+
+  updateRisk();
+});
+
+window.addEventListener('focus', () => {
+  if (state.blurStart) {
+    state.totalBlurMs += Date.now() - state.blurStart;
+    state.blurStart = null;
+  }
+  document.getElementById('has-focus-val').textContent = 'true';
+  state.overlayConfidence = Math.max(state.overlayConfidence - 20, 0);
+  updateConfRing(state.overlayConfidence);
+
+  if (!document.hidden) {
+    setAlert('clean', '✅', `Tab đang active — không phát hiện bất thường`);
+    addLog('back', '🎯', 'FOCUS BACK', `Window lấy lại focus`);
+  }
+});
+
+// mouseleave: thêm tín hiệu overlay
+document.addEventListener('mouseleave', () => {
+  if (!document.hidden && !document.hasFocus()) {
+    addLog('overlay', '🖱️', 'MOUSE OUT', `Chuột rời trang trong khi mất focus — dấu hiệu overlay`);
+  }
+});
+
+// ──────────────────────────────────────────────
+// REALTIME UPDATER
+// ──────────────────────────────────────────────
+document.getElementById('sess-start').textContent = fmt(new Date());
+
+setInterval(() => {
+  const now = Date.now();
+  const total = now - state.sessionStart;
+
+  // session duration
+  document.getElementById('sess-dur').textContent = fmtDur(total);
+
+  // active pct
+  const hiddenTotal = state.totalHiddenMs + (state.hiddenStart ? now - state.hiddenStart : 0);
+  const activePct = Math.max(0, Math.round((1 - hiddenTotal / total) * 100));
+  document.getElementById('active-pct').textContent = `${activePct}%`;
+  document.getElementById('active-bar').style.width = `${activePct}%`;
+  document.getElementById('sess-vis').textContent = `${activePct}%`;
+  document.getElementById('sess-vis').className = activePct > 80 ? 'session-val good' : 'session-val danger';
+
+  // focus pct
+  const blurTotal = state.totalBlurMs + (state.blurStart ? now - state.blurStart : 0);
+  const focusPct = Math.max(0, Math.round((1 - blurTotal / total) * 100));
+  document.getElementById('sess-foc').textContent = `${focusPct}%`;
+  document.getElementById('sess-foc').className = focusPct > 80 ? 'session-val good' : 'session-val danger';
+
+  // tab elapsed timer
+  if (state.lastTabElapsed) {
+    document.getElementById('tab-elapsed').textContent = elapsed(now - state.lastTabElapsed);
+  }
+
+  // hasFocus live
+  document.getElementById('has-focus-val').textContent = String(document.hasFocus());
+
+}, 500);
+
+// Init log
+addLog('info', '🟢', 'START', `Hệ thống giám sát khởi động — Page Visibility API + Focus Events`);
+addLog('info', '📡', 'DETECT', `Đang theo dõi: tab switch, window blur, overlay detection`);
+</script>
+</body>
+</html>
